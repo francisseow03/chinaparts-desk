@@ -11,7 +11,7 @@ It is a static site (HTML, CSS and JavaScript, no server). It runs on GitHub Pag
 - **Prices:** edit them on the Parts page, or import a CSV price list exported from SQL Account or Excel. The CSV needs a heading row with columns such as Item Code, Description, Price and Balance Qty.
 - **Languages:** quotes and invoices are in English, Malay or Chinese, following the customer.
 - **E-invoices:** simulated for now. The LHDN MyInvois connection comes later.
-- **Example data:** the app starts with example jobs so you can try it. Settings, Remove examples clears them.
+- **Starts empty:** the first visit shows a short step-by-step guide (Skip goes straight to the desk). Settings can load example jobs to practise on, clear all jobs and mail, or show the guide again.
 
 ## Limits to know
 
@@ -56,4 +56,5 @@ Send an enquiry to the shop mailbox from another address, for example "Need 2 th
 | `data.js` | Parts from the website (example prices), example customers and jobs, document words in 3 languages |
 | `app.js` | Screens and the job flow |
 | `pdf.js` | Builds the quote and invoice PDF in the browser |
+| `guide.js` | The step-by-step guide shown on the first visit |
 | `live.js` | Gmail (Google sign-in or the Claude connector), Gemini or Claude, sending, Settings, price import |

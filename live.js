@@ -367,7 +367,7 @@ function liveBar() {
 function topStatus() {
   const el = document.getElementById('topstatus'); if (!el) return;
   const mm = mailMode(), am = aiMode(), on = mm === 'google' ? !!(GTOK.token && GTOK.exp > Date.now()) : mm === 'claude';
-  el.innerHTML = `<a href="#/settings" class="pill ${on ? 'on' : mm ? 'warn' : ''}">Gmail: ${mm ? (on ? 'connected' : 'sign in needed') : 'not set up'}</a><a href="#/settings" class="pill ${am ? 'on' : ''}">AI: ${am ? aiName() : 'not set up'}</a>${ST.hideExamples ? '' : '<span class="pill ex">Example jobs shown</span>'}`;
+  el.innerHTML = `<a href="#/settings" class="pill ${on ? 'on' : mm ? 'warn' : ''}">Gmail: ${mm ? (on ? 'connected' : 'sign in needed') : 'not set up'}</a><a href="#/settings" class="pill ${am ? 'on' : ''}">AI: ${am ? aiName() : 'not set up'}</a>${ST.hideExamples ? '' : '<span class="pill ex">Example jobs shown</span>'}<a href="#/today" class="pill guide" data-do="guide">Guide</a>`;
 }
 
 /* ---------- Settings ---------- */
@@ -401,11 +401,19 @@ V.settings = () => {
   const rest = `<div class="lab">What the agent may do alone</div><table class="power">${Object.entries(ST.power).map(([k, v]) => `<tr><td><b>${k}</b></td><td><div class="seg seg3" style="margin:0">${['Always ask', 'Ask me first', 'Do it alone'].map(o => `<button data-do="power" data-k="${k}" data-v="${o}" aria-pressed="${v === o}" ${k === 'Quotes' && o !== 'Always ask' ? 'disabled title="Locked by the owner"' : ''}>${o}</button>`).join('')}</div></td></tr>`).join('')}</table>
     <div class="lab">Other connections</div><table><tr><td><b>LHDN MyInvois</b></td><td>Simulated. The client has a login and certificate; the real API comes later.</td></tr><tr><td><b>WhatsApp Business</b></td><td>Not connected. Added when the client has a WhatsApp Business number.</td></tr><tr><td><b>SQL Account price list</b></td><td>Import a CSV export on the Parts page.</td></tr></table>
     <div class="lab">Data</div><div class="rows">
-      <div class="row"><span class="two"><b>${ST.hideExamples ? 'Example jobs are hidden' : 'Remove the example jobs'}</b><span>${ST.hideExamples ? 'Only live mail and your own jobs show.' : 'Keeps live jobs, prices and settings. Use this to start for real.'}</span></span>${ST.hideExamples ? '' : '<button class="btn2 inline" data-do="clear-examples">Remove examples</button>'}</div>
-      <div class="row"><span class="two"><b>Start the demo again</b><span>Puts every job, price and mail back to the example data. Live jobs are removed too.</span></span><button class="btn2 inline" data-do="reset">Reset demo</button></div></div>
+      <div class="row"><span class="two"><b>Clear all jobs and mail</b><span>Empties Today, Inbox, Jobs and Invoices. Keeps prices and settings. Mail already read is not read again.</span></span><button class="btn2 inline" data-do="clear-all">Clear all</button></div>
+      <div class="row"><span class="two"><b>Load example jobs</b><span>Fills the desk with example enquiries to practise on. Replaces what is there now.</span></span><button class="btn2 inline" data-do="reset">Load examples</button></div>
+      <div class="row"><span class="two"><b>Step-by-step guide</b><span>The short tour shown on the first visit.</span></span><button class="btn2 inline" data-do="guide">Show the guide</button></div></div>
     <p class="note" style="margin-top:16px">Jobs, prices and settings are saved in this browser. Another phone or laptop starts empty; sharing one set of jobs needs the online database (next phase).</p>`;
   return { work: `<h1>Settings</h1>${mail}${ai}${rest}`, rail: { facts: '<h2>Settings</h2><p class="sub">Connect Gmail and the AI once per browser. Quotes always ask before they go out.</p>', label: 'Nothing to do' } };
 };
+function clearAll() {
+  change(() => {
+    ST.jobs = []; ST.cust = {}; ST.sent = []; ST.incoming = []; ST.log = []; ST.sel = {}; ST.hideExamples = true;
+    for (const id of Object.keys(ST.live.threads)) ST.live.threads[id].job = null;   // keep them as read, so old mail does not come back
+    ST.live.other = [];
+  }, 'All jobs and mail cleared', true);
+}
 function clearExamples() {
   const exIds = new Set(JOBS.map(j => j.id));
   change(() => {
@@ -426,6 +434,7 @@ document.addEventListener('click', e => {
   else if (d === 'g-disconnect') disconnectGoogle();
   else if (d === 'ai-test') testAI();
   else if (d === 'clear-examples') clearExamples();
+  else if (d === 'clear-all') clearAll();
 }, true);
 document.addEventListener('change', e => {
   const id = e.target.id;

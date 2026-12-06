@@ -11,9 +11,9 @@ const STAGE_IX = { enquiry: 0, price: 1, quote: 2, waiting: 2, order: 3, deliver
 const STAGE_WORD = { enquiry: 'Check the part', price: 'No price yet', quote: 'Quote to approve', waiting: 'Waiting for customer', order: 'Order to confirm', delivery: 'To deliver', invoice: 'To invoice', done: 'Closed' };
 
 /* ---------- state ---------- */
-function fresh() {
-  return { jobs: JSON.parse(JSON.stringify(JOBS)), parts: JSON.parse(JSON.stringify(PARTS)), cust: JSON.parse(JSON.stringify(CUSTOMERS)),
-    sent: [], incoming: [], log: [['Agent', 'Read 3 new mails and made 2 enquiries', 'Today 09:13']], sel: {}, form: {}, docLang: {},
+function fresh(examples) {
+  return { jobs: examples ? JSON.parse(JSON.stringify(JOBS)) : [], parts: JSON.parse(JSON.stringify(PARTS)), cust: examples ? JSON.parse(JSON.stringify(CUSTOMERS)) : {}, hideExamples: !examples,
+    sent: [], incoming: [], log: examples ? [['Agent', 'Read 3 new mails and made 2 enquiries', 'Today 09:13']] : [], sel: {}, form: {}, docLang: {},
     power: { 'Replies to customers': 'Ask me first', 'Quotes': 'Always ask', 'E-invoices': 'Always ask', 'Payment reminders': 'Ask me first' },
     toast: null, sideMin: false, railMin: false, seq: 7, live: { threads: {}, other: [] } };
 }
@@ -141,7 +141,7 @@ V.today = () => {
   if (sel) ST.sel.today = sel.id;
   const r = j => row(`href="#/today" data-do="sel" data-r="today" data-v="${j.id}"`, [j.id, title(j)], custOf(j).name, [needWord(j), j.urgent || j.einv === 'rejected'], j.since, sel && sel.id === j.id);
   const agentDid = ST.log.filter(l => l[0] === 'Agent').length;
-  return { work: `<h1>Today</h1><a class="agentline" href="#/activity">The agent did ${agentDid} ${agentDid === 1 ? 'thing' : 'things'} since this morning</a>`
+  return { work: `<h1>Today</h1>${agentDid ? `<a class="agentline" href="#/activity">The agent did ${agentDid} ${agentDid === 1 ? 'thing' : 'things'} since this morning</a>` : `<p class="sub">New enquiries from Gmail show up here. Check for new mail in <a class="link" href="#/inbox">Inbox</a>.</p>`}`
       + group('Needs you', n.map(r), 'All done for today.') + group('Waiting for the customer', w.map(r), 'No quotes out.'),
     rail: sel ? railFor(sel) : { facts: '<h2>All done</h2><p class="sub">Nothing needs you right now.</p>', label: 'Nothing to do' } };
 };
@@ -285,7 +285,7 @@ document.addEventListener('click', e => {
   else if (d === 'undo') return undo();
   else if (d === 'railmin') ST.railMin = !ST.railMin;
   else if (d === 'sidemin') ST.sideMin = !ST.sideMin;
-  else if (d === 'reset') { localStorage.removeItem(KEY); ST = fresh(); ST.toast = { text: 'Demo reset to the example data.', undo: false }; }
+  else if (d === 'reset') { const keep = ST.live; localStorage.removeItem(KEY); ST = fresh(true); ST.live = { threads: (keep && keep.threads) || {}, other: [] }; ST.toast = { text: 'Example jobs loaded. Clear them in Settings when you are done.', undo: false }; }
   else if (d === 'remind') return change(() => log('You', `${v}: sent a reminder to ${custOf(job(v)).contact}`), `Reminder sent to ${custOf(job(v)).contact}`);
   else if (d === 'stmt') return change(() => {}, `Statement preview for ${ST.cust[v].name} (example only)`, false);
   else if (d === 'reply') {
