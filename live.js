@@ -7,6 +7,21 @@ const CFG_KEY = 'chinaparts-settings-v1';
 const CFG = Object.assign({ mailbox: 'chnpartss@gmail.com', clientId: '', geminiKey: '', geminiModel: 'gemini-3.5-flash-lite', autoCheck: true },
   (() => { try { return JSON.parse(localStorage.getItem(CFG_KEY)) || {}; } catch (e) { return {}; } })());
 const saveCfg = () => localStorage.setItem(CFG_KEY, JSON.stringify(CFG));
+/* A test link (#setup=...) fills in the Client ID and the Gemini key. The part after # never reaches a server. */
+const SETUP_FROM_LINK = (() => {
+  const m = location.hash.match(/[#&]setup=([A-Za-z0-9_-]+)/); if (!m) return false;
+  try {
+    const d = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))));
+    if (d.c) CFG.clientId = String(d.c); if (d.k) CFG.geminiKey = String(d.k); if (d.m) CFG.geminiModel = String(d.m); saveCfg();
+  } catch (e) { return false; }
+  history.replaceState(null, '', location.pathname + location.search + '#/today');
+  return true;
+})();
+function setupLink() {
+  const d = JSON.stringify({ c: CFG.clientId, k: CFG.geminiKey, m: CFG.geminiModel });
+  const enc = btoa(String.fromCharCode(...new TextEncoder().encode(d))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return location.origin + location.pathname + '#setup=' + enc;
+}
 const HAIKU = { model: 'claude-haiku-5-5', modelTier: 'quick' };
 const LIVE = { busy: false, text: '', err: false, timers: {}, aiTest: '', models: [] };
 if (!ST.live) ST.live = { threads: {}, other: [] };
@@ -406,6 +421,11 @@ V.settings = () => {
       <li>Press Create API key, then copy it into the box above and press Test the key.</li>
       <li>Testing the key lists the models it can use and picks a Flash-Lite model: the cheapest, and fast enough for reading enquiries.</li>
     </ol><p class="note"><b>Before real customer mail:</b> on the free tier Google may use what you send to improve its products. Turn on billing for the project (the paid tier does not) once real customers write in. The key is kept in this browser only.</p></details></div>`;
+  const share = `<div class="lab">Test link for someone else</div><div class="card">
+    <p class="state">${CFG.clientId && CFG.geminiKey ? 'Makes a link that opens the desk with this Client ID and Gemini key already filled in.' : 'Set up Gmail and the Gemini key above first.'}</p>
+    <div class="btnrow"><button class="btn2 inline primary" data-do="copy-setup" ${CFG.clientId && CFG.geminiKey ? '' : 'disabled'}>Copy test link</button><span class="note">${esc(LIVE.linkNote || '')}</span></div>
+    ${LIVE.link ? `<label class="field"><span class="flab">Test link</span><input id="setup-link" readonly value="${esc(LIVE.link)}"></label>` : ''}
+    <p class="note">Anyone with the link can use your Gemini key, so send it only to people you trust, and restrict the key to this website in Google Cloud. To connect Gmail, the tester signs in with a Google account that is on the test users list of your Google Cloud project.</p></div>`;
   const rest = `<div class="lab">What the agent may do alone</div><table class="power">${Object.entries(ST.power).map(([k, v]) => `<tr><td><b>${k}</b></td><td><div class="seg seg3" style="margin:0">${['Always ask', 'Ask me first', 'Do it alone'].map(o => `<button data-do="power" data-k="${k}" data-v="${o}" aria-pressed="${v === o}" ${k === 'Quotes' && o !== 'Always ask' ? 'disabled title="Locked by the owner"' : ''}>${o}</button>`).join('')}</div></td></tr>`).join('')}</table>
     <div class="lab">Other connections</div><table><tr><td><b>LHDN MyInvois</b></td><td>Simulated. The client has a login and certificate; the real API comes later.</td></tr><tr><td><b>WhatsApp Business</b></td><td>Not connected. Added when the client has a WhatsApp Business number.</td></tr><tr><td><b>SQL Account price list</b></td><td>Import a CSV export on the Parts page.</td></tr></table>
     <div class="lab">Data</div><div class="rows">
@@ -413,7 +433,7 @@ V.settings = () => {
       <div class="row"><span class="two"><b>Load example jobs</b><span>Fills the desk with example enquiries to practise on. Replaces what is there now.</span></span><button class="btn2 inline" data-do="reset">Load examples</button></div>
       <div class="row"><span class="two"><b>Step-by-step guide</b><span>The short tour shown on the first visit.</span></span><button class="btn2 inline" data-do="guide">Show the guide</button></div></div>
     <p class="note" style="margin-top:16px">Jobs, prices and settings are saved in this browser. Another phone or laptop starts empty; sharing one set of jobs needs the online database (next phase).</p>`;
-  return { work: `<h1>Settings</h1>${mail}${ai}${rest}`, rail: { facts: '<h2>Settings</h2><p class="sub">Connect Gmail and the AI once per browser. Quotes always ask before they go out.</p>', label: 'Nothing to do' } };
+  return { work: `<h1>Settings</h1>${mail}${ai}${share}${rest}`, rail: { facts: '<h2>Settings</h2><p class="sub">Connect Gmail and the AI once per browser. Quotes always ask before they go out.</p>', label: 'Nothing to do' } };
 };
 function clearAll() {
   change(() => {
@@ -443,6 +463,8 @@ document.addEventListener('click', e => {
   else if (d === 'ai-test') testAI();
   else if (d === 'clear-examples') clearExamples();
   else if (d === 'clear-all') clearAll();
+  else if (d === 'copy-setup') { LIVE.link = setupLink(); const done = ok => { LIVE.linkNote = ok ? 'Copied. Paste it in WhatsApp or email.' : 'Copy the link below.'; render(); };
+    (navigator.clipboard ? navigator.clipboard.writeText(LIVE.link).then(() => done(true), () => done(false)) : done(false)); }
 }, true);
 document.addEventListener('change', e => {
   const id = e.target.id;
@@ -502,6 +524,7 @@ document.addEventListener('change', e => {
 });
 
 if (CFG.clientId) loadGis().then(gInit).catch(() => {});
+if (SETUP_FROM_LINK) ST.toast = { text: 'Gmail and Gemini settings filled in from your link. Connect Gmail in Settings to start.', undo: false };
 const baseRender = render;
 render = function () { baseRender(); topStatus(); };
 render();
