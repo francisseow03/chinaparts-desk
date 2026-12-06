@@ -12,13 +12,14 @@ const SETUP_FROM_LINK = (() => {
   const m = location.hash.match(/[#&]setup=([A-Za-z0-9_-]+)/); if (!m) return false;
   try {
     const d = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))));
-    if (d.c) CFG.clientId = String(d.c); if (d.k) CFG.geminiKey = String(d.k); if (d.m) CFG.geminiModel = String(d.m); saveCfg();
+    if (d.c) CFG.clientId = String(d.c); if (d.k) CFG.geminiKey = String(d.k); if (d.m) CFG.geminiModel = String(d.m);
+    if (d.r && /^https:\/\/script\.google\.com\//.test(d.r)) { CFG.relayUrl = String(d.r); CFG.relayKey = String(d.s || ''); } if (d.e) CFG.mailbox = String(d.e); saveCfg();
   } catch (e) { return false; }
   history.replaceState(null, '', location.pathname + location.search + '#/today');
   return true;
 })();
 function setupLink() {
-  const d = JSON.stringify({ c: CFG.clientId, k: CFG.geminiKey, m: CFG.geminiModel });
+  const d = JSON.stringify(CFG.relayUrl ? { r: CFG.relayUrl, s: CFG.relayKey, e: CFG.mailbox, k: CFG.geminiKey, m: CFG.geminiModel } : { c: CFG.clientId, k: CFG.geminiKey, m: CFG.geminiModel });
   const enc = btoa(String.fromCharCode(...new TextEncoder().encode(d))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   return location.origin + location.pathname + '#setup=' + enc;
 }
@@ -29,10 +30,10 @@ const inClaude = () => !!(window.claude && typeof window.claude.use === 'functio
 const GSCOPE = 'https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send';
 
 /* ---------- which mail and AI this browser uses ---------- */
-const mailMode = () => CFG.clientId ? 'google' : inClaude() ? 'claude' : '';
+const mailMode = () => CFG.relayUrl && CFG.relayKey ? 'relay' : CFG.clientId ? 'google' : inClaude() ? 'claude' : '';
 const aiMode = () => CFG.geminiKey ? 'gemini' : inClaude() ? 'claude' : '';
 const aiName = () => aiMode() === 'gemini' ? 'Gemini' : aiMode() === 'claude' ? 'Claude Haiku' : 'the AI';
-const mailbox = () => (GTOK.email || CFG.mailbox || '').toLowerCase();
+const mailbox = () => ((mailMode() === 'google' && GTOK.email) || CFG.mailbox || '').toLowerCase();
 
 const liveMsg = e => {
   const c = e && e.code;
@@ -42,6 +43,7 @@ const liveMsg = e => {
   if (c === 'not_granted') return 'Allow Claude for this page when asked, then press the button again.';
   if (c === 'rate_limited') return `${aiName()} says too many requests just now. Wait a minute, then try again.`;
   if (c === 'server_unavailable') return 'Gmail did not answer. Try again in a minute.';
+  if (c === 'relay_key') return 'The mail relay refused the key. Check the relay key in Settings.';
   if (c === 'no_mail') return 'No mailbox is connected. Open Settings and connect Gmail.';
   if (c === 'no_ai') return 'No AI is set up. Open Settings and add a Gemini API key.';
   if (c === 'popup') return 'Google sign-in was closed or blocked. Allow pop-ups for this site, then try again.';
@@ -109,6 +111,21 @@ function gMsg(m) {
   return { id: m.id, threadId: m.threadId, sender: (H('From') || {}).value || '', subject: (H('Subject') || {}).value || '', date: Number(m.internalDate) ? new Date(Number(m.internalDate)).toISOString() : (H('Date') || {}).value,
     plaintextBody: plain, rfcId: (H('Message-ID') || {}).value || '', viewUrl: 'https://mail.google.com/mail/u/0/#all/' + m.threadId };
 }
+async function relay(action, data) {
+  let r;
+  try { r = await fetch(CFG.relayUrl, { method: 'POST', body: JSON.stringify({ secret: CFG.relayKey, action, ...(data || {}) }) }); }
+  catch (e) { throw { code: 'server_unavailable' }; }
+  if (!r.ok) throw { code: 'server_unavailable' };
+  const d = await r.json().catch(() => { throw { code: 'tool_error', message: 'The mail relay did not answer with data. Check the web app URL and that access is set to Anyone.' }; });
+  if (d.error) throw { code: d.error === 'not allowed' ? 'relay_key' : 'tool_error', message: 'Mail relay: ' + d.error };
+  return d;
+}
+async function testRelay() {
+  LIVE.relayTest = 'Testing…'; render();
+  try { const p = await relay('profile'); CFG.mailbox = String(p.email || CFG.mailbox).toLowerCase(); saveCfg(); LIVE.relayTest = `Works. Connected to ${CFG.mailbox}.`; }
+  catch (e) { LIVE.relayTest = 'Not working: ' + liveMsg(e); }
+  render();
+}
 async function connector(tool, input) {
   const mcp = await window.claude.use('mcp');
   if (!mcp) throw { code: 'unavailable', message: 'This view cannot reach Gmail.' };
@@ -118,17 +135,20 @@ async function connector(tool, input) {
 }
 const MAIL = {
   async threads(q) {
+    if (mailMode() === 'relay') return ((await relay('threads', { q: q.replace(/\bin:inbox\s*/, ''), max: 15 })).threads || []);
     if (mailMode() === 'google') return ((await gFetch('threads?maxResults=15&q=' + encodeURIComponent(q))).threads || []).map(t => ({ id: t.id }));
     if (mailMode() === 'claude') return ((await connector('search_threads', { query: q, pageSize: 15, view: 'THREAD_VIEW_SUMMARY' })).threads || []).map(t => ({ id: t.id }));
     throw { code: 'no_mail' };
   },
   async thread(id) {
+    if (mailMode() === 'relay') return (await relay('thread', { id })).messages || [];
     if (mailMode() === 'google') return ((await gFetch('threads/' + id + '?format=full')).messages || []).map(gMsg);
     return ((await connector('get_thread', { threadId: id, messageFormat: 'PLAIN_TEXT' })).messages || []);
   },
   async reply(j, body, att) {
     // Safety: only jobs made from a real incoming mail can send, and only back to the address that wrote in.
     if (!j || !j.live || !j.live.threadId || !/^[^@\s]+@[^@\s]+$/.test(j.live.email || '')) throw { code: 'not_live', message: 'This is an example job, so nothing is sent.' };
+    if (mailMode() === 'relay') return relay('reply', { messageId: j.live.lastMsgId, body, attachment: att || null });
     if (mailMode() === 'google') {
       const subj = /^re:/i.test(j.live.subject || '') ? j.live.subject : 'Re: ' + (j.live.subject || '');
       const wrap = s => s.replace(/.{1,76}/g, '$&\r\n');
@@ -299,7 +319,7 @@ async function checkMail(quiet) {
   finally { LIVE.busy = false; save(); render(); }
 }
 /* every 5 minutes while the page is open, only when the Google sign-in is still valid (no pop-ups) */
-setInterval(() => { if (CFG.autoCheck && mailMode() === 'google' && aiMode() && GTOK.token && GTOK.exp > Date.now() && !document.hidden) checkMail(true); }, 5 * 60 * 1000);
+setInterval(() => { if (CFG.autoCheck && aiMode() && !document.hidden && (mailMode() === 'relay' || (mailMode() === 'google' && GTOK.token && GTOK.exp > Date.now()))) checkMail(true); }, 5 * 60 * 1000);
 
 /* ---------- sending, after approval ---------- */
 const stripTags = s => String(s).replace(/<br>/g, '\n').replace(/<[^>]+>/g, '');
@@ -385,11 +405,11 @@ submitEinv = function (j, resubmit) {
 function liveBar() {
   const mm = mailMode(), am = aiMode(), n = ST.jobs.filter(j => j.live).length;
   if (!mm || !am) return `<div class="livebar"><div><b>Connect the mailbox</b><small>${[!mm && 'Gmail is not connected yet.', !am && 'No AI is set up yet.'].filter(Boolean).join(' ')} Set both up in Settings, then new enquiries show up here.</small></div><a class="btn2 inline" href="#/settings">Open Settings</a></div>`;
-  return `<div class="livebar${LIVE.err ? ' err' : ''}"><div><b>${esc(mailbox() || 'Gmail')}</b><small>${LIVE.text ? esc(LIVE.text) + (LIVE.at && !LIVE.busy ? ' Checked at ' + esc(LIVE.at) + '.' : '') : `${aiName()} reads each new mail once.${mm === 'google' && CFG.autoCheck ? ' Checks again every 5 minutes while this page is open.' : ''}`}${n ? ` ${n} live ${n === 1 ? 'job' : 'jobs'}.` : ''}</small></div><button class="btn2 inline" data-do="live-check" ${LIVE.busy ? 'disabled' : ''}>${LIVE.busy ? 'Checking…' : 'Check for new mail'}</button></div>`;
+  return `<div class="livebar${LIVE.err ? ' err' : ''}"><div><b>${esc(mailbox() || 'Gmail')}</b><small>${LIVE.text ? esc(LIVE.text) + (LIVE.at && !LIVE.busy ? ' Checked at ' + esc(LIVE.at) + '.' : '') : `${aiName()} reads each new mail once.${(mm === 'google' || mm === 'relay') && CFG.autoCheck ? ' Checks again every 5 minutes while this page is open.' : ''}`}${n ? ` ${n} live ${n === 1 ? 'job' : 'jobs'}.` : ''}</small></div><button class="btn2 inline" data-do="live-check" ${LIVE.busy ? 'disabled' : ''}>${LIVE.busy ? 'Checking…' : 'Check for new mail'}</button></div>`;
 }
 function topStatus() {
   const el = document.getElementById('topstatus'); if (!el) return;
-  const mm = mailMode(), am = aiMode(), on = mm === 'google' ? !!(GTOK.token && GTOK.exp > Date.now()) : mm === 'claude';
+  const mm = mailMode(), am = aiMode(), on = mm === 'google' ? !!(GTOK.token && GTOK.exp > Date.now()) : !!mm;
   el.innerHTML = `<a href="#/settings" class="pill ${on ? 'on' : mm ? 'warn' : ''}">Gmail: ${mm ? (on ? 'connected' : 'sign in needed') : 'not set up'}</a><a href="#/settings" class="pill ${am ? 'on' : ''}">AI: ${am ? aiName() : 'not set up'}</a>${ST.hideExamples ? '' : '<span class="pill ex">Example jobs shown</span>'}<a href="#/today" class="pill guide" data-do="guide">Guide</a>`;
 }
 
@@ -399,7 +419,19 @@ V.settings = () => {
   const mm = mailMode(), signed = !!(GTOK.token && GTOK.exp > Date.now());
   const origin = location.origin && location.origin.startsWith('http') ? location.origin : 'https://YOUR-SITE';
   const mail = `<div class="lab">Mailbox</div><div class="card">
-    <p class="state">${mm === 'google' ? (GTOK.email ? `Google sign-in set up for <b>${esc(GTOK.email)}</b>${signed ? '.' : '. Sign in again to check mail.'}` : 'Google Client ID saved. Press Connect Gmail.') : mm === 'claude' ? 'Using your Claude Gmail connector (inside claude.ai). Add a Google Client ID to use Google sign-in instead.' : 'Not connected.'}</p>
+    <p class="state">${mm === 'relay' ? `Shared mailbox <b>${esc(CFG.mailbox)}</b> through the mail relay. Nobody needs to sign in to Gmail.` : mm === 'google' ? (GTOK.email ? `Google sign-in set up for <b>${esc(GTOK.email)}</b>${signed ? '.' : '. Sign in again to check mail.'}` : 'Google Client ID saved. Press Connect Gmail.') : mm === 'claude' ? 'Using your Claude Gmail connector (inside claude.ai). Add a Google Client ID to use Google sign-in instead.' : 'Not connected.'}</p>
+    <div class="sub2">Shared mailbox (recommended): everyone uses ${esc(CFG.mailbox)} without signing in</div>
+    ${fieldIn('cfg-relay', 'Mail relay web app URL', CFG.relayUrl || '', 'placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" spellcheck="false"')}
+    ${fieldIn('cfg-relaykey', 'Relay key', CFG.relayKey || '', 'type="password" placeholder="The SECRET word from the script" autocomplete="off" spellcheck="false"')}
+    <div class="btnrow"><button class="btn2 inline primary" data-do="relay-test" ${CFG.relayUrl && CFG.relayKey ? '' : 'disabled'}>Test the relay</button><span class="note">${esc(LIVE.relayTest || '')}</span></div>
+    <details><summary>How to set up the mail relay (about 5 minutes, free)</summary><ol class="steps">
+      <li>Sign in to Google as <b>${esc(CFG.mailbox)}</b> and open <a class="link" href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">a new Apps Script project</a>. Name it "CHN Parts mail relay".</li>
+      <li>Delete what is in Code.gs and paste the script from <a class="link" href="https://github.com/francisseow03/chinaparts-desk/blob/main/relay/Code.gs" target="_blank" rel="noopener">relay/Code.gs</a>.</li>
+      <li>On the line <code>const SECRET = …</code>, replace CHANGE-ME… with a long random word of your own, and save.</li>
+      <li>Deploy, New deployment, type <b>Web app</b>. Execute as: <b>Me</b>. Who has access: <b>Anyone</b>. Press Deploy and allow access to Gmail (Advanced, Go to project, Allow).</li>
+      <li>Copy the Web app URL into the box above, type the same secret word as the relay key, and press Test the relay.</li>
+    </ol><p class="note">The relay can only read the inbox and reply to customers who wrote in. Anyone who has the URL and the key can do that too, so share them only through your test link.</p></details>
+    <div class="sub2">Or: each person signs in with Google</div>
     ${fieldIn('cfg-client', 'Google OAuth Client ID', CFG.clientId, 'placeholder="1234-abc.apps.googleusercontent.com" autocomplete="off" spellcheck="false"')}
     <div class="btnrow"><button class="btn2 inline primary" data-do="g-connect" ${CFG.clientId ? '' : 'disabled'}>${GTOK.email ? 'Sign in again' : 'Connect Gmail'}</button>${GTOK.email ? '<button class="btn2 inline" data-do="g-disconnect">Disconnect</button>' : ''}
     <label class="check"><input type="checkbox" id="cfg-auto" ${CFG.autoCheck ? 'checked' : ''}> Check every 5 minutes while open</label></div>
@@ -422,10 +454,10 @@ V.settings = () => {
       <li>Testing the key lists the models it can use and picks a Flash-Lite model: the cheapest, and fast enough for reading enquiries.</li>
     </ol><p class="note"><b>Before real customer mail:</b> on the free tier Google may use what you send to improve its products. Turn on billing for the project (the paid tier does not) once real customers write in. The key is kept in this browser only.</p></details></div>`;
   const share = `<div class="lab">Test link for someone else</div><div class="card">
-    <p class="state">${CFG.clientId && CFG.geminiKey ? 'Makes a link that opens the desk with this Client ID and Gemini key already filled in.' : 'Set up Gmail and the Gemini key above first.'}</p>
-    <div class="btnrow"><button class="btn2 inline primary" data-do="copy-setup" ${CFG.clientId && CFG.geminiKey ? '' : 'disabled'}>Copy test link</button><span class="note">${esc(LIVE.linkNote || '')}</span></div>
+    <p class="state">${(CFG.relayUrl || CFG.clientId) && CFG.geminiKey ? (CFG.relayUrl ? `Makes a link that opens the desk already connected to ${esc(CFG.mailbox)} and Gemini. The tester does not sign in to anything.` : 'Makes a link that opens the desk with this Client ID and Gemini key already filled in.') : 'Set up the mailbox and the Gemini key above first.'}</p>
+    <div class="btnrow"><button class="btn2 inline primary" data-do="copy-setup" ${(CFG.relayUrl || CFG.clientId) && CFG.geminiKey ? '' : 'disabled'}>Copy test link</button><span class="note">${esc(LIVE.linkNote || '')}</span></div>
     ${LIVE.link ? `<label class="field"><span class="flab">Test link</span><input id="setup-link" readonly value="${esc(LIVE.link)}"></label>` : ''}
-    <p class="note">Anyone with the link can use your Gemini key, so send it only to people you trust, and restrict the key to this website in Google Cloud. To connect Gmail, the tester signs in with a Google account that is on the test users list of your Google Cloud project.</p></div>`;
+    <p class="note">${CFG.relayUrl ? 'Anyone with the link can read the shop inbox, approve replies to customers who wrote in, and use your Gemini key. Send it only to people you trust, and change the relay key after testing.' : 'Anyone with the link can use your Gemini key, so send it only to people you trust. To connect Gmail, the tester signs in with a Google account that is on the test users list of your Google Cloud project.'} Restrict the Gemini key to this website in Google Cloud.</p></div>`;
   const rest = `<div class="lab">What the agent may do alone</div><table class="power">${Object.entries(ST.power).map(([k, v]) => `<tr><td><b>${k}</b></td><td><div class="seg seg3" style="margin:0">${['Always ask', 'Ask me first', 'Do it alone'].map(o => `<button data-do="power" data-k="${k}" data-v="${o}" aria-pressed="${v === o}" ${k === 'Quotes' && o !== 'Always ask' ? 'disabled title="Locked by the owner"' : ''}>${o}</button>`).join('')}</div></td></tr>`).join('')}</table>
     <div class="lab">Other connections</div><table><tr><td><b>LHDN MyInvois</b></td><td>Simulated. The client has a login and certificate; the real API comes later.</td></tr><tr><td><b>WhatsApp Business</b></td><td>Not connected. Added when the client has a WhatsApp Business number.</td></tr><tr><td><b>SQL Account price list</b></td><td>Import a CSV export on the Parts page.</td></tr></table>
     <div class="lab">Data</div><div class="rows">
@@ -461,6 +493,7 @@ document.addEventListener('click', e => {
   else if (d === 'g-connect') { e.preventDefault(); if (gInit()) connectGoogle(); else loadGis().then(() => { gInit(); setStatus('Google sign-in is ready. Press Connect Gmail again.'); }, err => setStatus(liveMsg(err), true)); }
   else if (d === 'g-disconnect') disconnectGoogle();
   else if (d === 'ai-test') testAI();
+  else if (d === 'relay-test') testRelay();
   else if (d === 'clear-examples') clearExamples();
   else if (d === 'clear-all') clearAll();
   else if (d === 'copy-setup') { LIVE.link = setupLink(); const done = ok => { LIVE.linkNote = ok ? 'Copied. Paste it in WhatsApp or email.' : 'Copy the link below.'; render(); };
@@ -471,6 +504,8 @@ document.addEventListener('change', e => {
   if (id === 'cfg-client') { CFG.clientId = e.target.value.trim(); gClient = null; saveCfg(); if (CFG.clientId) loadGis().then(gInit).catch(() => {}); render(); }
   else if (id === 'cfg-gkey') { CFG.geminiKey = e.target.value.trim(); LIVE.aiTest = ''; saveCfg(); render(); }
   else if (id === 'cfg-model') { CFG.geminiModel = e.target.value.trim() || 'gemini-3.5-flash-lite'; LIVE.aiTest = ''; saveCfg(); render(); }
+  else if (id === 'cfg-relay') { CFG.relayUrl = e.target.value.trim(); LIVE.relayTest = ''; saveCfg(); render(); }
+  else if (id === 'cfg-relaykey') { CFG.relayKey = e.target.value.trim(); LIVE.relayTest = ''; saveCfg(); render(); }
   else if (id === 'cfg-auto') { CFG.autoCheck = e.target.checked; saveCfg(); }
 });
 
@@ -524,7 +559,7 @@ document.addEventListener('change', e => {
 });
 
 if (CFG.clientId) loadGis().then(gInit).catch(() => {});
-if (SETUP_FROM_LINK) ST.toast = { text: 'Gmail and Gemini settings filled in from your link. Connect Gmail in Settings to start.', undo: false };
+if (SETUP_FROM_LINK) ST.toast = { text: CFG.relayUrl ? `Connected to ${CFG.mailbox} and Gemini from your link. Press Check for new mail in Inbox.` : 'Gmail and Gemini settings filled in from your link. Connect Gmail in Settings to start.', undo: false };
 const baseRender = render;
 render = function () { baseRender(); topStatus(); };
 render();

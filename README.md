@@ -26,7 +26,20 @@ It is a static site (HTML, CSS and JavaScript, no server). It runs on GitHub Pag
 
 Upload these files to a web host. With GitHub Pages: in the repository Settings, Pages, choose Deploy from a branch, `main`, folder `/ (root)`. The site appears at `https://<user>.github.io/<repo>/`.
 
-### 2. Google Client ID for Gmail
+### 2. Shared mailbox through the mail relay (recommended)
+
+Everyone who opens the desk uses chnpartss@gmail.com, with no Gmail sign-in. A small Google Apps Script, running under that mailbox, reads the inbox and sends the approved replies.
+
+1. Sign in to Google as chnpartss@gmail.com and open https://script.google.com/home/projects/create. Name the project "CHN Parts mail relay".
+2. Replace the contents of Code.gs with [relay/Code.gs](relay/Code.gs).
+3. On the line `const SECRET = ...`, put a long random word of your own and save.
+4. Deploy, New deployment, type **Web app**. Execute as **Me**, Who has access **Anyone**. Deploy and allow Gmail access (Advanced, Go to project, Allow).
+5. In the desk: Settings, paste the Web app URL and the secret word, press Test the relay.
+6. Settings, Test link for someone else, Copy test link. Whoever opens that link is connected to the shop mailbox and Gemini straight away.
+
+The relay only reads the inbox and only replies to messages that customers sent in, back to their own address. Anyone with the URL and secret can do the same, so share the test link only with people you trust and change the secret after testing (edit Code.gs, then Deploy, Manage deployments, edit, New version).
+
+### 2b. Or: Google Client ID for Gmail (each person signs in)
 
 1. Open https://console.cloud.google.com/projectcreate signed in as the shop mailbox (for the test run: chnpartss@gmail.com) and create a project, for example "CHN Parts desk".
 2. APIs and services, Library: enable **Gmail API**.
@@ -57,4 +70,5 @@ Send an enquiry to the shop mailbox from another address, for example "Need 2 th
 | `app.js` | Screens and the job flow |
 | `pdf.js` | Builds the quote and invoice PDF in the browser |
 | `guide.js` | The step-by-step guide shown on the first visit |
+| `relay/Code.gs` | The mail relay (Google Apps Script) for the shared mailbox |
 | `live.js` | Gmail (Google sign-in or the Claude connector), Gemini or Claude, sending, Settings, price import |
