@@ -112,6 +112,8 @@ const MAIL = {
     return ((await connector('get_thread', { threadId: id, messageFormat: 'PLAIN_TEXT' })).messages || []);
   },
   async reply(j, body, att) {
+    // Safety: only jobs made from a real incoming mail can send, and only back to the address that wrote in.
+    if (!j || !j.live || !j.live.threadId || !/^[^@\s]+@[^@\s]+$/.test(j.live.email || '')) throw { code: 'not_live', message: 'This is an example job, so nothing is sent.' };
     if (mailMode() === 'google') {
       const subj = /^re:/i.test(j.live.subject || '') ? j.live.subject : 'Re: ' + (j.live.subject || '');
       const wrap = s => s.replace(/.{1,76}/g, '$&\r\n');
@@ -327,7 +329,13 @@ async function sendNow(jid) {
 const baseRail = railFor;
 railFor = function (j) {
   const R = baseRail(j);
-  if (!j.live) return R;
+  if (!j.live) {   // example jobs: practice only, never emailed
+    R.facts = (R.facts || '') + '<div class="kv"><span>Mail</span><b>Example job, nothing is sent</b></div>';
+    if (R.hint && /^Goes to|sends|Also sends/.test(R.hint)) R.hint = 'Example job: practice only. No email is sent.';
+    if (j.stage === 'quote') R.hint = 'Example job: practice only. No email is sent.';
+    if (R.act) { const act = R.act; R.act = () => { act(); if (ST.toast && !/example/i.test(ST.toast.text)) { ST.toast.text += ' (example: no email sent)'; save(); render(); } }; }
+    return R;
+  }
   const c = custOf(j);
   R.facts = (R.facts || '') + `<div class="kv"><span>Mail</span><b>${esc(j.live.email)}</b></div>`;
   if (j.stage === 'quote') {

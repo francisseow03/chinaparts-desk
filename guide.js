@@ -31,7 +31,7 @@ function guideClose(go) {
 }
 function guideDraw() {
   let el = document.getElementById('guide');
-  if (!el) { el = document.createElement('div'); el.id = 'guide'; el.className = 'guide'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-labelledby', 'gtitle'); document.body.appendChild(el); document.body.classList.add('guide-on'); }
+  if (!el) { el = document.createElement('div'); el.id = 'guide'; el.className = 'gwrap'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-labelledby', 'gtitle'); document.body.appendChild(el); document.body.classList.add('guide-on'); }
   const s = GSTEPS[gIx], last = gIx === GSTEPS.length - 1;
   el.innerHTML = `<div class="gbox">
     <div class="ghead"><span class="gcount">Step ${gIx + 1} of ${GSTEPS.length}</span><button class="gskip" data-g="skip">Skip guide →</button></div>
