@@ -1,0 +1,59 @@
+# CHN Parts desk
+
+A small web app for CHN Parts (chinaparts.asia). It reads customer enquiries from Gmail, lets an AI pull out the part and the quantity, and takes each job through quote, order, delivery and e-invoice. A person approves every reply before it goes out, with 10 seconds to undo.
+
+It is a static site (HTML, CSS and JavaScript, no server). It runs on GitHub Pages or any web host, on a phone or a laptop.
+
+## What works today
+
+- **Gmail:** sign in with Google from Settings. The app reads the inbox and sends replies (quote, order confirmation, invoice) in the same thread. The quote and invoice go as PDF attachments.
+- **AI:** Google Gemini with your own API key (the free tier works). It reads each new mail once and matches the parts list. It never sets prices.
+- **Prices:** edit them on the Parts page, or import a CSV price list exported from SQL Account or Excel. The CSV needs a heading row with columns such as Item Code, Description, Price and Balance Qty.
+- **Languages:** quotes and invoices are in English, Malay or Chinese, following the customer.
+- **E-invoices:** simulated for now. The LHDN MyInvois connection comes later.
+- **Example data:** the app starts with example jobs so you can try it. Settings, Remove examples clears them.
+
+## Limits to know
+
+- Everything is saved in the browser you use (local storage). Another phone or laptop starts empty. One shared set of jobs for several staff needs an online database (next phase: Supabase).
+- Gmail is checked while the page is open: when you press Check for new mail, and every 5 minutes. Nothing runs when every tab is closed.
+- In Google's Testing mode, the Gmail sign-in has to be renewed from time to time.
+- On Gemini's free tier, Google may use the text you send to improve its products. Turn on billing before real customer mail goes through.
+
+## Setup (once per browser, about 15 minutes)
+
+### 1. Put the site online
+
+Upload these files to a web host. With GitHub Pages: in the repository Settings, Pages, choose Deploy from a branch, `main`, folder `/ (root)`. The site appears at `https://<user>.github.io/<repo>/`.
+
+### 2. Google Client ID for Gmail
+
+1. Open https://console.cloud.google.com/projectcreate signed in as the shop mailbox (for the test run: chnpartss@gmail.com) and create a project, for example "CHN Parts desk".
+2. APIs and services, Library: enable **Gmail API**.
+3. Google Auth Platform (OAuth consent screen): choose **External**, app name "CHN Parts desk", your email as support and developer contact. Under Audience keep **Testing** and add the shop mailbox as a test user.
+4. Data access: add the scopes `gmail.readonly` and `gmail.send`.
+5. Clients: create a client of type **Web application**. Under Authorised JavaScript origins add the site's origin, for example `https://francisseow03.github.io` (origin only, no path). Copy the Client ID.
+6. In the app: Settings, paste the Client ID, press Connect Gmail and choose the shop mailbox. Google says the app is not verified: press Continue. That is normal in Testing.
+
+### 3. Gemini API key
+
+1. Open https://aistudio.google.com/apikey and create an API key.
+2. In the app: Settings, paste the key and press Test the key. It lists the models the key can use and picks a Flash-Lite model.
+3. In Google Cloud, Credentials, restrict the key to the Generative Language API and to your site's address (HTTP referrers).
+
+### 4. Try it
+
+Send an enquiry to the shop mailbox from another address, for example "Need 2 thermostats for Weichai WP6G, urgent". Open Inbox and press Check for new mail.
+
+## Files
+
+| File | What it does |
+| --- | --- |
+| `index.html` | Page shell |
+| `base.css`, `v2.css` | Layout, based on the Uniframe portal v2 |
+| `chn.css` | CHN Parts colours, layout fixes and the phone layout |
+| `icons.js` | Icons |
+| `data.js` | Parts from the website (example prices), example customers and jobs, document words in 3 languages |
+| `app.js` | Screens and the job flow |
+| `pdf.js` | Builds the quote and invoice PDF in the browser |
+| `live.js` | Gmail (Google sign-in or the Claude connector), Gemini or Claude, sending, Settings, price import |
