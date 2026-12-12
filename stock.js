@@ -5,7 +5,7 @@
 const COLS = [['item', 'Item'], ['desc', 'Description'], ['desc2', '2nd description'], ['grp', 'Group'], ['uom', 'Unit'], ['price', 'Ref. price (RM)'], ['cost', 'Ref. cost (RM)'], ['r1', 'Remark 1'], ['r2', 'Remark 2']];
 let CAT = [];            // [{item, desc, desc2, grp, uom, price, cost, r1, r2, extra:{}, _s}]
 let CATMETA = { name: '', at: '', cols: [] };
-const STK = { busy: false, note: '' };
+const STK = { busy: false, note: '', server: false };
 const PAGE = 100;
 
 /* ---------- storage ---------- */
@@ -14,7 +14,11 @@ const idbGet = async k => { const d = await idb(); return new Promise((ok, no) =
 const idbSet = async (k, v) => { const d = await idb(); return new Promise((ok, no) => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = ok; t.onerror = () => no(t.error); }); };
 const idbDel = async k => { const d = await idb(); return new Promise((ok, no) => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').delete(k); t.oncomplete = ok; t.onerror = () => no(t.error); }); };
 const prep = c => { c._s = [c.item, c.desc, c.desc2, c.grp, c.uom, c.r1, c.r2].join(' ').toLowerCase(); return c; };
-(async () => { try { const d = await idbGet('stock'); if (d && d.rows) { CAT = d.rows.map(prep); CATMETA = d.meta || CATMETA; render(); } } catch (e) { /* no stock list yet */ } })();
+(async () => {
+  // 1) a password-protected server (Railway) may serve the list as stock.json; 2) otherwise the list kept in this browser
+  try { const r = await fetch('stock.json', { credentials: 'same-origin' }); if (r.ok && /json/.test(r.headers.get('content-type') || '')) { const d = await r.json(); if (d && d.rows && d.rows.length) { CAT = d.rows.map(prep); CATMETA = Object.assign({ name: 'stock.json', at: '', cols: [] }, d.meta || {}); STK.server = true; render(); return; } } } catch (e) { /* not on a server with a stock list */ }
+  try { const d = await idbGet('stock'); if (d && d.rows) { CAT = d.rows.map(prep); CATMETA = d.meta || CATMETA; render(); } } catch (e) { /* no stock list yet */ }
+})();
 
 /* ---------- reading the file: .xlsx (zip + xml, no library) or .csv ---------- */
 const un = s => String(s).replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (m, g) => g[0] === '#' ? String.fromCodePoint(g[1].toLowerCase() === 'x' ? parseInt(g.slice(2), 16) : parseInt(g.slice(1), 10)) : ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" })[g.toLowerCase()]);
@@ -107,7 +111,7 @@ V.parts = () => {
     <div class="btnrow"><button class="btn2 inline" data-do="stk-prev" ${pg ? '' : 'disabled'}>Previous</button><span class="note">Page ${pg + 1} of ${pages}, ${PAGE} per page</span><button class="btn2 inline" data-do="stk-next" ${pg < pages - 1 ? '' : 'disabled'}>Next</button></div>
     <div style="overflow-x:auto"><table class="arts"><tr>${COLS.map(([k, l]) => `<th${k === 'price' || k === 'cost' ? ' class="num"' : ''}>${l}</th>`).join('')}</tr>${rows.map(c => `<tr class="${c.price > 0 ? '' : 'missing'}">${COLS.map(([k]) => cell(c, k)).join('')}</tr>`).join('')}</table></div>`;
   return { work: `<div class="titlebar"><h1>Parts</h1><label class="btn2 inline file">${CAT.length ? 'Load a new stock list' : 'Load stock list'} (.xlsx or .csv)<input type="file" id="stockfile" accept=".xlsx,.csv,.txt,text/csv" hidden></label></div>${tabs}
-    <p class="sub">${CAT.length ? `From ${esc(CATMETA.name)}, loaded ${esc(CATMETA.at)}. Every column is kept: ${esc((CATMETA.cols || []).join(', '))}. ${CAT.some(c => c.stock != null) ? '' : 'This sheet has no stock-quantity column, so no stock levels are shown.'}` : ''} ${esc(STK.note)}</p>${body}${CAT.length ? '<p class="note"><button class="btn2 inline" data-do="stk-clear">Remove the stock list from this browser</button></p>' : ''}`,
+    <p class="sub">${CAT.length ? `From ${esc(CATMETA.name)}${CATMETA.at ? ', loaded ' + esc(CATMETA.at) : ''}${STK.server ? ' (kept on the password-protected server)' : ''}. Every column is kept: ${esc((CATMETA.cols || []).join(', '))}. ${CAT.some(c => c.stock != null) ? '' : 'This sheet has no stock-quantity column, so no stock levels are shown.'}` : ''} ${esc(STK.note)}</p>${body}${CAT.length ? '<p class="note"><button class="btn2 inline" data-do="stk-clear">Remove the stock list from this browser</button></p>' : ''}`,
     rail: { facts: '<h2>Stock list</h2><p class="sub">Kept in this browser only. Cost and remarks are never sent to the AI. When a customer writes in, the agent looks up matching items here and offers them for the quote.</p>', label: 'Nothing to do' } };
 };
 document.addEventListener('change', e => { const t = e.target; if (t.id === 'stockfile' && t.files && t.files[0]) loadStockFile(t.files[0]); });
